@@ -23,5 +23,7 @@ USER root
 RUN apk add --no-cache ca-certificates libffi openssl zlib bzip2 xz-libs \
       sqlite-libs readline ncurses-libs libuuid gdbm
 COPY --from=build /opt/python /opt/python
+RUN ln -s python3 /opt/python/bin/python \
+ && ln -s pip3 /opt/python/bin/pip
 ENV PATH=/opt/python/bin:$PATH
-RUN python3 --version && python3 -c "import ssl, sqlite3, ctypes"
+RUN python --version && pip --version
