@@ -1,39 +1,27 @@
-# syntax=docker/dockerfile:1
-#
-# IaC ツールボックス (Ubuntu 24.04 ベース)
-# すべて各ベンダーの公式配布手段でインストール (amd64 / arm64 対応)
+ARG HELPER_IMAGE=registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-v19.5.4
 
-FROM ubuntu:24.04
+# ---- build stage ----
+FROM ${HELPER_IMAGE} AS build
+ARG PY_VER=3.11.18
+USER root
+RUN apk add --no-cache build-base wget ca-certificates linux-headers \
+      libffi-dev openssl-dev zlib-dev bzip2-dev xz-dev sqlite-dev \
+      readline-dev ncurses-dev util-linux-dev gdbm-dev
+WORKDIR /tmp
+RUN wget -q https://www.python.org/ftp/python/${PY_VER}/Python-${PY_VER}.tar.xz \
+ && tar xf Python-${PY_VER}.tar.xz \
+ && cd Python-${PY_VER} \
+ && ./configure --prefix=/opt/python --enable-optimizations --with-lto --with-ensurepip=install \
+ && make -j"$(nproc)" \
+ && make install \
+ && rm -rf /opt/python/lib/python3.11/test \
+ && find /opt/python -name '__pycache__' -prune -exec rm -rf {} +
 
-ARG DEBIAN_FRONTEND=noninteractive
-
-RUN set -eux; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends \
-      ca-certificates curl gnupg lsb-release unzip \
-      git jq openssh-client sshpass pipx; \
-    install -d -m 0755 /etc/apt/keyrings; \
-    # HashiCorp (terraform / packer)
-    curl -fsSL https://apt.releases.hashicorp.com/gpg | gpg --dearmor -o /etc/apt/keyrings/hashicorp.gpg; \
-    echo "deb [signed-by=/etc/apt/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" \
-      > /etc/apt/sources.list.d/hashicorp.list; \
-    # Microsoft (azure-cli)
-    curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor -o /etc/apt/keyrings/microsoft.gpg; \
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/azure-cli/ $(lsb_release -cs) main" \
-      > /etc/apt/sources.list.d/azure-cli.list; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends terraform packer azure-cli; \
-    # AWS CLI v2 (公式インストーラ)
-    curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip" -o /tmp/awscli.zip; \
-    unzip -q /tmp/awscli.zip -d /tmp; \
-    /tmp/aws/install; \
-    rm -rf /tmp/aws /tmp/awscli.zip /var/lib/apt/lists/*
-
-# Ansible (pipx で隔離インストール。apt 版は古いため)
-ENV PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin
-RUN pipx install --include-deps ansible
-
-RUN terraform version && packer version && ansible --version && az version && aws --version
-
-WORKDIR /work
-CMD ["/bin/bash"]
+# ---- runtime stage ----
+FROM ${HELPER_IMAGE}
+USER root
+RUN apk add --no-cache ca-certificates libffi openssl zlib bzip2 xz-libs \
+      sqlite-libs readline ncurses-libs libuuid gdbm
+COPY --from=build /opt/python /opt/python
+ENV PATH=/opt/python/bin:$PATH
+RUN python3 --version && python3 -c "import ssl, sqlite3, ctypes"
