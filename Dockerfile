@@ -1,29 +1,37 @@
+# syntax=docker/dockerfile:1
 ARG HELPER_IMAGE=registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-v19.5.4
-
-# ---- build stage ----
-FROM ${HELPER_IMAGE} AS build
 ARG PY_VER=3.11.18
-USER root
-RUN apk add --no-cache build-base wget ca-certificates linux-headers \
-      libffi-dev openssl-dev zlib-dev bzip2-dev xz-dev sqlite-dev \
-      readline-dev ncurses-dev util-linux-dev gdbm-dev
-WORKDIR /tmp
-RUN wget -q https://www.python.org/ftp/python/${PY_VER}/Python-${PY_VER}.tar.xz \
- && tar xf Python-${PY_VER}.tar.xz \
- && cd Python-${PY_VER} \
- && ./configure --prefix=/opt/python --enable-optimizations --with-lto --with-ensurepip=install \
- && make -j"$(nproc)" \
- && make install \
- && rm -rf /opt/python/lib/python3.11/test \
- && find /opt/python -name '__pycache__' -prune -exec rm -rf {} +
+ARG ALPINE_VER=3.24
 
-# ---- runtime stage ----
+FROM python:${PY_VER}-alpine${ALPINE_VER} AS python
+
 FROM ${HELPER_IMAGE}
 USER root
-RUN apk add --no-cache ca-certificates libffi openssl zlib bzip2 xz-libs \
-      sqlite-libs readline ncurses-libs libuuid gdbm
-COPY --from=build /opt/python /opt/python
-RUN ln -s python3 /opt/python/bin/python \
- && ln -s pip3 /opt/python/bin/pip
-ENV PATH=/opt/python/bin:$PATH
-RUN python --version && pip --version
+
+COPY --from=python /etc/alpine-release /tmp/python-alpine-release
+RUN helper_ver="$(cut -d. -f1,2 /etc/alpine-release)" \
+ && python_ver="$(cut -d. -f1,2 /tmp/python-alpine-release)" \
+ && echo "helper: Alpine ${helper_ver} / python image: Alpine ${python_ver}" \
+ && if [ "${helper_ver}" != "${python_ver}" ]; then \
+      echo "ERROR: Alpine version mismatch. Set --build-arg ALPINE_VER=${helper_ver}" >&2; \
+      exit 1; \
+    fi \
+ && rm -f /tmp/python-alpine-release
+
+COPY --from=python /usr/local /usr/local
+ENV LANG=C.UTF-8
+
+RUN apk add --no-cache --virtual .scan-deps pax-utils \
+ && runDeps="$( \
+      scanelf --needed --nobanner --format '%n#p' --recursive /usr/local \
+        | tr ',' '\n' \
+        | sort -u \
+        | awk 'system("[ -e /usr/local/lib/" $1 " ]") == 0 { next } { print "so:" $1 }' \
+    )" \
+ && echo "runtime deps: ${runDeps}" \
+ && apk add --no-cache ${runDeps} ca-certificates \
+ && apk del --no-network .scan-deps
+
+RUN python --version \
+ && pip --version \
+ && python -c "import ssl, sqlite3, ctypes, zlib, bz2, lzma, uuid; print(ssl.OPENSSL_VERSION)"
