@@ -1,0 +1,10 @@
+# Packer 疑似ロックファイル
+# 書式: <kind> <source> <version> <download-url> <sha256-of-extracted-binary>
+#   kind    : packer（本体・1行のみ）| plugin
+#   source  : plugin の場合は required_plugins の source と同じ値
+#   sha256  : zip ではなく「展開後のバイナリ」のハッシュ
+#             （既存環境の ~/.config/packer/plugins/.../*_SHA256SUM と突き合わせられるようにするため）
+# URL は社内 Artifactory 等のミラーに書き換えても可（ハッシュが同じなら動作は変わらない）
+
+packer  packer                       <VERSION>  https://releases.hashicorp.com/packer/<VERSION>/packer_<VERSION>_linux_amd64.zip                                      <SHA256>
+plugin  github.com/hashicorp/amazon  <VERSION>  https://github.com/hashicorp/packer-plugin-amazon/releases/download/v<VERSION>/packer-plugin-amazon_v<VERSION>_x5.0_linux_amd64.zip  <SHA256>

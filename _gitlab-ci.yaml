@@ -1,0 +1,31 @@
+# 既存の packer init を使っていたジョブの置き換え例
+variables:
+  PACKER_PLUGIN_PATH: "$CI_PROJECT_DIR/.packer.d/plugins"
+  PACKER_INSTALL_DIR: "$CI_PROJECT_DIR/.packer-bin"
+
+# イメージはタグではなく digest で固定（bash / curl / unzip / sha256sum が必要）
+default:
+  image: <CI_IMAGE>@sha256:<DIGEST>
+
+.packer_setup:
+  # PACKER_PLUGIN_PATH は cache に入れない（毎回クリーンに取得→照合する）
+  before_script:
+    - chmod +x scripts/*.sh
+    - ./scripts/packer-install-locked.sh      # 旧: packer init .
+    - export PATH="$PACKER_INSTALL_DIR:$PATH"
+    - packer version
+    - packer plugins installed
+
+packer-validate:
+  extends: .packer_setup
+  stage: test
+  script:
+    - packer validate .
+
+packer-build:
+  extends: .packer_setup
+  stage: build
+  script:
+    - packer build .
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
